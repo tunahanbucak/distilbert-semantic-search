@@ -14,7 +14,7 @@ import torch
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 from config import MODEL_NAME, NUM_CLASSES, CLASS_NAMES, CHECKPOINT_PATH
 
-HF_REPO_ID = "tunahanbucak/distilbert-agnews-classifier"
+HF_REPO_ID = "tunahanbucakk/distilbert-agnews-classifier"
 
 
 def push():

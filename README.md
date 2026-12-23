@@ -1,6 +1,10 @@
 # DistilBERT News Classifier & Mini Semantic Search
 
-PyTorch ve Hugging Face Transformers kullanılarak **`distilbert-base-uncased`** (Encoder-Only Transformer) modelinin **AG News** veri seti üzerinde fine-tune edilmesi, sınıf bazlı hata analizi ve **Mean Pooling + Cosine Similarity** tabanlı anlamsal arama (Semantic Search) motoru.
+PyTorch ve Hugging Face Transformers kullanılarak **`distilbert-base-uncased`** (Encoder-Only Transformer) modelinin **AG News** veri seti üzerinde fine-tune edilmesi, sınıf bazlı hata analizi, **Mean Pooling + Cosine Similarity** tabanlı anlamsal arama (Semantic Search) motoru ve **Modal.com Serverless (Scale-to-Zero)** üzerinde canlı Gradio web uygulaması.
+
+### Canlı Bağlantılar
+- **Canlı Web Uygulaması (Modal Serverless + Gradio):** https://tunahanbucak--distilbert-semantic-search-web-app.us-east.modal.run
+- **Hugging Face Model Hub:** https://huggingface.co/tunahanbucakk/distilbert-agnews-classifier
 
 ---
 
@@ -34,9 +38,11 @@ PyTorch ve Hugging Face Transformers kullanılarak **`distilbert-base-uncased`**
 
 ---
 
-## Mini Semantic Search (Mean Pooling + Cosine Similarity)
+## Mini Semantic Search & Serverless Mimari
 
-Eğitilen `DistilBERT` gövdesinden `[PAD]` token'ları `attention_mask` ile dışarıda bırakılarak (`mean_pooling`) 2,000 test haberinin `768` boyutlu L2-normalize vektör indeksi `(2000, 768)` çıkarılır. Gelen serbest sorgular için hem kategori tahmini hem de Cosine Similarity ile Top-K anlamsal eşleşme döndürülür:
+- **Anlamsal İndeksleme (`build_index.py`):** Eğitilen `DistilBERT` gövdesinden `[PAD]` token'ları `attention_mask` ile dışarıda bırakılarak (`mean_pooling`) 2,000 test haberinin `768` boyutlu L2-normalize `float16` vektör indeksi (`3.40 MB`) önceden hesaplanır.
+- **Gerçek Zamanlı Arama (`search.py` & `app.py`):** Gelen serbest sorgu tek ileri geçişte hem **4 kategoriye sınıflandırılır** hem de önceden hesaplanmış indeksle matris çarpımı (`Cosine Similarity`) yapılarak en benzer Top-K haberler getirilir.
+- **Canlı Dağıtım (`modal_app.py`):** Fine-tune edilmiş ağırlıklar (`tunahanbucakk/distilbert-agnews-classifier`) container build aşamasında önbelleğe indirilir; Gradio arayüzü FastAPI üzerinden (`gr.mount_gradio_app`) **2 vCPU / 2 GB RAM, 30s Scale-to-Zero** olarak sunulur.
 
 ```text
 Sorgu: "Champions League final goal in extra time"
@@ -52,7 +58,7 @@ Tahmini Kategori: Business (Güven: %98.7)
   3. [Benzerlik: 0.9520 | Business] Dollar Drops Further as Central Banks Reassess Reserves...
 ```
 
-> **Mühendislik Notu:** Bu model sınıflandırma (`CrossEntropyLoss`) için fine-tune edildiğinden aynı kategorideki cümleleri vektör uzayında birbirine çok yaklaştırır (`0.88–0.97` arası yüksek skorlar). Üretim seviyesi RAG sistemlerinde daha keskin anlamsal ayrım için Contrastive Learning ile eğitilmiş özel embedding modelleri (`BGE`, `E5`, `text-embedding-3`) ve Hybrid Search + Reranking kullanılır.
+> **Mühendislik Notu:** Bu model sınıflandırma (`CrossEntropyLoss`) için fine-tune edildiğinden aynı kategorideki cümleleri vektör uzayında birbirine çok yaklaştırır (`0.88–0.97`). Üretim seviyesi RAG sistemlerinde daha ince anlamsal ayrım için Contrastive Learning ile eğitilmiş özel embedding modelleri (`BGE`, `E5`, `text-embedding-3`) ve Hybrid Search + Reranking kullanılır.
 
 ---
 
@@ -64,8 +70,11 @@ distilbert-semantic-search/
 ├── dataset.py            # AG News yükleme, WordPiece Tokenizer, attention_mask, DataLoader
 ├── train.py              # DistilBERT fine-tuning döngüsü (AdamW, clip_grad_norm_, MPS)
 ├── evaluate.py           # Precision/Recall/F1 raporu, Confusion Matrix ve hata analizi
-├── search.py             # Mean Pooling embedding indeksi + Cosine Similarity arama motoru
-├── push_to_hub.py        # Eğitilmiş model ve tokenizer'ı Hugging Face Hub'a yükleme
+├── search.py             # Terminal tabanlı Mean Pooling + Cosine Similarity arama testi
+├── build_index.py        # 2,000 test haberinin float16 (3.40 MB) vektör indeksini üretir
+├── push_to_hub.py        # Eğitilmiş model ve tokenizer'ı Hugging Face Hub'a yükler
+├── app.py                # Gradio web arayüzü (Canlı sınıflandırma + Top-K anlamsal arama)
+├── modal_app.py          # Modal.com Serverless (Scale-to-Zero) dağıtım konfigürasyonu
 ├── confusion_matrix.png  # 2,000 test örneği üzerinde hata matrisi
 └── requirements.txt      # Bağımlılıklar
 ```
@@ -85,6 +94,9 @@ python train.py
 # 2. F1 raporu, confusion_matrix.png ve hata analizini üret
 python evaluate.py
 
-# 3. 2,000 haber üzerinde anlamsal arama (Semantic Search) testini çalıştır
-python search.py
+# 3. Önceden hesaplanmış 2,000 haberlik vektör indeksini (index/news_index.pt) üret
+python build_index.py
+
+# 4. Web arayüzünü lokalde başlat
+python app.py
 ```
