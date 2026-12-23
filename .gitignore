@@ -1,0 +1,16 @@
+# Python & Virtual Environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+
+# Model Checkpoints (~260 MB; Hugging Face Hub üzerinden indirilebilir veya train.py ile üretilir)
+checkpoints/
+*.pt
+*.pth
