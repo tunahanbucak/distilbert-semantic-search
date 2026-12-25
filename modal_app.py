@@ -27,9 +27,11 @@ image = (
     image=image,
     cpu=2.0,
     memory=2048,
-    scaledown_window=30,
+    max_containers=1,
+    scaledown_window=300,
     timeout=300,
 )
+@modal.concurrent(max_inputs=100)
 @modal.asgi_app()
 def web_app():
     import os
