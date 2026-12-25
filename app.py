@@ -1,26 +1,39 @@
 import os
+import time
+from pathlib import Path
+from typing import Dict, List
+
 import torch
 import torch.nn.functional as F
-import gradio as gr
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 HF_MODEL_ID = "tunahanbucakk/distilbert-agnews-classifier"
 CLASS_NAMES = ["World", "Sports", "Business", "Sci/Tech"]
 MAX_LENGTH = 128
-INDEX_PATH = os.environ.get("NEWS_INDEX_PATH", "index/news_index.pt")
 
-device = "mps" if torch.backends.mps.is_available() else ("cuda" if torch.cuda.is_available() else "cpu")
+BASE_DIR = Path(__file__).resolve().parent
+INDEX_PATH = Path(os.environ.get("NEWS_INDEX_PATH", str(BASE_DIR / "index" / "news_index.pt")))
+HTML_PATH = BASE_DIR / "static" / "index.html"
 
-# 1. Modeli ve tokenizer'ı doğrudan Hugging Face Hub'dan yükle (Singleton)
+DEVICE = (
+    "mps"
+    if torch.backends.mps.is_available()
+    else ("cuda" if torch.cuda.is_available() else "cpu")
+)
+
+# 1. Model ve Tokenizer'ı Singleton olarak tek seferde belleğe al
 tokenizer = AutoTokenizer.from_pretrained(HF_MODEL_ID)
-model = AutoModelForSequenceClassification.from_pretrained(HF_MODEL_ID).to(device)
+model = AutoModelForSequenceClassification.from_pretrained(HF_MODEL_ID).to(DEVICE)
 model.eval()
 
-# 2. Önceden hesaplanmış 2.000 haberlik vektör indeksini yükle
+# 2. Önceden hesaplanmış 2.000 haberlik float16 vektör indeksini belleğe al
 index_data = torch.load(INDEX_PATH, map_location="cpu", weights_only=False)
 INDEX_EMBEDDINGS = index_data["embeddings"].float()  # (2000, 768)
-INDEX_TEXTS = index_data["texts"]
-INDEX_LABELS = index_data["labels"]
+INDEX_TEXTS: List[str] = index_data["texts"]
+INDEX_LABELS: List[int] = index_data["labels"]
 
 
 def mean_pooling(token_embeddings: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
@@ -30,88 +43,95 @@ def mean_pooling(token_embeddings: torch.Tensor, attention_mask: torch.Tensor) -
     return summed / counts
 
 
+class AnalyzeRequest(BaseModel):
+    query: str = Field(..., min_length=2, max_length=1000, description="Analiz edilecek İngilizce metin")
+    top_k: int = Field(3, ge=1, le=5, description="Getirilecek en benzer haber sayısı")
+
+
+class SearchMatch(BaseModel):
+    category: str
+    similarity: float
+    text: str
+
+
+class AnalyzeResponse(BaseModel):
+    predicted_category: str
+    confidence: float
+    probabilities: Dict[str, float]
+    inference_time_ms: int
+    matches: List[SearchMatch]
+
+
+app = FastAPI(
+    title="DistilBERT News Classifier & Semantic Search API",
+    description="Fine-tuned DistilBERT (AG News) kategori tahmini ve Cosine Similarity anlamsal arama servisi.",
+    version="1.0.0",
+)
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def home() -> HTMLResponse:
+    return HTMLResponse(content=HTML_PATH.read_text(encoding="utf-8"))
+
+
+@app.get("/api/health")
+def health():
+    return {
+        "status": "ok",
+        "model": HF_MODEL_ID,
+        "device": DEVICE.upper(),
+        "indexed_articles": len(INDEX_TEXTS),
+    }
+
+
+@app.post("/api/analyze", response_model=AnalyzeResponse)
 @torch.inference_mode()
-def analyze_and_search(query: str, top_k: int = 3):
-    if not query or not query.strip():
-        return {}, "Lütfen analiz etmek ve benzer haberleri aramak için bir İngilizce metin girin."
+def analyze(req: AnalyzeRequest) -> AnalyzeResponse:
+    query = req.query.strip()
+    if not query:
+        raise HTTPException(status_code=400, detail="Sorgu boş olamaz.")
+
+    start = time.perf_counter()
 
     encoded = tokenizer(
-        query.strip(),
+        query,
         padding="max_length",
         truncation=True,
         max_length=MAX_LENGTH,
         return_tensors="pt",
     )
-    input_ids = encoded["input_ids"].to(device)
-    attention_mask = encoded["attention_mask"].to(device)
+    input_ids = encoded["input_ids"].to(DEVICE)
+    attention_mask = encoded["attention_mask"].to(DEVICE)
 
-    # 1. Kategori Sınıflandırma
-    logits = model(input_ids=input_ids, attention_mask=attention_mask).logits
-    probs = F.softmax(logits, dim=-1)[0].cpu().tolist()
-    label_scores = {CLASS_NAMES[i]: round(probs[i], 4) for i in range(len(CLASS_NAMES))}
-
-    # 2. Mean Pooling + Cosine Similarity ile Anlamsal Arama
+    # 1. Tek ileri geçişte hem hidden state hem sınıflandırma logits hesapla
     hidden = model.distilbert(input_ids=input_ids, attention_mask=attention_mask).last_hidden_state
+    pooled_cls = hidden[:, 0]
+    pre_cls = F.relu(model.pre_classifier(pooled_cls))
+    logits = model.classifier(pre_cls)
+
+    probs = F.softmax(logits, dim=-1)[0].cpu().tolist()
+    pred_idx = int(torch.argmax(logits, dim=-1).item())
+
+    # 2. Mean Pooling + Cosine Similarity ile Top-K anlamsal eşleşme
     query_emb = F.normalize(mean_pooling(hidden, attention_mask), p=2, dim=-1).cpu()
     scores = torch.matmul(INDEX_EMBEDDINGS, query_emb.T).squeeze(-1)
-    top_scores, top_indices = torch.topk(scores, k=int(top_k))
+    top_scores, top_indices = torch.topk(scores, k=req.top_k)
 
-    cards = []
-    for rank, (score, idx) in enumerate(zip(top_scores.tolist(), top_indices.tolist()), 1):
-        cat = CLASS_NAMES[INDEX_LABELS[idx]]
-        text = INDEX_TEXTS[idx]
-        cards.append(
-            f"### #{rank} · `{cat}` · Cosine Benzerliği: `{score:.4f}`\n"
-            f"> {text}\n"
+    elapsed_ms = round((time.perf_counter() - start) * 1000)
+
+    matches = [
+        SearchMatch(
+            category=CLASS_NAMES[INDEX_LABELS[idx]],
+            similarity=round(float(score), 4),
+            text=INDEX_TEXTS[idx],
         )
+        for score, idx in zip(top_scores.tolist(), top_indices.tolist())
+    ]
 
-    results_md = "\n---\n".join(cards)
-    return label_scores, results_md
-
-
-with gr.Blocks(title="DistilBERT News Classifier & Semantic Search") as demo:
-    gr.Markdown(
-        """
-        # DistilBERT News Classifier & Mini Semantic Search
-        Fine-tune edilmiş **[`tunahanbucakk/distilbert-agnews-classifier`](https://huggingface.co/tunahanbucakk/distilbert-agnews-classifier)**
-        (`%90.85` Test Accuracy · `0.9094` Macro F1) modeliyle **haber kategorisi tahmini** ve 2.000 test haberi üzerinde
-        **Mean Pooling + Cosine Similarity** anlamsal arama motoru.
-        """
+    return AnalyzeResponse(
+        predicted_category=CLASS_NAMES[pred_idx],
+        confidence=round(float(probs[pred_idx]), 4),
+        probabilities={CLASS_NAMES[i]: round(float(probs[i]), 4) for i in range(len(CLASS_NAMES))},
+        inference_time_ms=elapsed_ms,
+        matches=matches,
     )
-
-    with gr.Row():
-        with gr.Column(scale=2):
-            query_input = gr.Textbox(
-                label="İngilizce Haber Başlığı veya Sorgu",
-                placeholder="Örn: Apple launches new artificial intelligence chip for laptops",
-                lines=3,
-            )
-            top_k_slider = gr.Slider(
-                minimum=1, maximum=5, value=3, step=1, label="Getirilecek Benzer Haber Sayısı (Top-K)"
-            )
-            run_btn = gr.Button("Analiz Et & Anlamsal Ara", variant="primary")
-
-        with gr.Column(scale=1):
-            label_output = gr.Label(num_top_classes=4, label="Kategori Tahmini (Fine-Tuned DistilBERT)")
-
-    results_output = gr.Markdown(label="En Benzer Haberler (Cosine Similarity)")
-
-    gr.Examples(
-        examples=[
-            ["Apple launches new artificial intelligence chip for laptops", 3],
-            ["Champions League final goal in extra time", 3],
-            ["Central bank raises interest rates amid inflation fears", 3],
-            ["United Nations summit discusses peace negotiations in Europe", 3],
-        ],
-        inputs=[query_input, top_k_slider],
-        outputs=[label_output, results_output],
-        fn=analyze_and_search,
-        cache_examples=False,
-    )
-
-    run_btn.click(fn=analyze_and_search, inputs=[query_input, top_k_slider], outputs=[label_output, results_output])
-    query_input.submit(fn=analyze_and_search, inputs=[query_input, top_k_slider], outputs=[label_output, results_output])
-
-
-if __name__ == "__main__":
-    demo.launch()

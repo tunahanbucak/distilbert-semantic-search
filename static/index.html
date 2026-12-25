@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DistilBERT News Classifier &amp; Semantic Search</title>
+  <style>
+    :root {
+      --bg: #090b10;
+      --surface: #111520;
+      --surface-2: #171c2b;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-hover: rgba(99, 102, 241, 0.45);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #6366f1;
+      --accent-2: #38bdf8;
+      --sports: #22c55e;
+      --scitech: #38bdf8;
+      --business: #f59e0b;
+      --world: #a855f7;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(900px 420px at 15% -10%, rgba(99, 102, 241, 0.18), transparent 60%),
+        radial-gradient(700px 380px at 85% 0%, rgba(56, 189, 248, 0.12), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.55;
+    }
+    .nav {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 18px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.2px;
+    }
+    .brand-dot {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      box-shadow: 0 0 20px rgba(99, 102, 241, 0.4);
+    }
+    .nav-links {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .nav-pill {
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.02);
+      transition: all 0.2s;
+    }
+    .nav-pill:hover {
+      color: var(--text);
+      border-color: var(--border-hover);
+      background: rgba(99, 102, 241, 0.1);
+    }
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 36px 24px 64px;
+    }
+    .hero {
+      text-align: center;
+      max-width: 760px;
+      margin: 0 auto 30px;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #a5b4fc;
+      background: rgba(99, 102, 241, 0.12);
+      border: 1px solid rgba(99, 102, 241, 0.28);
+      padding: 5px 13px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+    .hero h1 {
+      font-size: clamp(26px, 4vw, 38px);
+      font-weight: 800;
+      letter-spacing: -0.8px;
+      line-height: 1.15;
+      margin-bottom: 12px;
+      background: linear-gradient(180deg, #ffffff 30%, #94a3b8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero p {
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+    .metrics-bar {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-top: 18px;
+    }
+    .metric-chip {
+      font-size: 12px;
+      color: #cbd5e1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 8px;
+    }
+    .metric-chip strong { color: #ffffff; }
+
+    .search-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+      margin-bottom: 24px;
+    }
+    .input-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    textarea {
+      width: 100%;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-family: inherit;
+      font-size: 15px;
+      resize: vertical;
+      min-height: 86px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
+    }
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-top: 14px;
+    }
+    .topk-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .topk-pills {
+      display: flex;
+      gap: 6px;
+    }
+    .topk-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .topk-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .submit-btn {
+      background: linear-gradient(135deg, var(--accent), #4f46e5);
+      color: #ffffff;
+      border: none;
+      border-radius: 10px;
+      padding: 11px 22px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      box-shadow: 0 8px 24px rgba(99, 102, 241, 0.35);
+      transition: transform 0.15s, opacity 0.15s;
+    }
+    .submit-btn:hover { transform: translateY(-1px); }
+    .submit-btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+
+    .examples {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+    .example-chip {
+      font-size: 12px;
+      color: #cbd5e1;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 12px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .example-chip:hover {
+      border-color: var(--border-hover);
+      background: rgba(99, 102, 241, 0.12);
+      color: #ffffff;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px;
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+    .card-title {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+    }
+    .latency-badge {
+      font-size: 11.5px;
+      font-family: "SF Mono", Menlo, monospace;
+      color: #34d399;
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(16, 185, 129, 0.28);
+      padding: 3px 9px;
+      border-radius: 999px;
+    }
+    .top-pred {
+      padding: 14px;
+      border-radius: 12px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .top-pred-label {
+      font-size: 20px;
+      font-weight: 800;
+    }
+    .top-pred-score {
+      font-family: "SF Mono", Menlo, monospace;
+      font-size: 16px;
+      font-weight: 700;
+      color: #a5b4fc;
+    }
+    .prob-row {
+      margin-bottom: 12px;
+    }
+    .prob-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      margin-bottom: 5px;
+    }
+    .prob-track {
+      height: 8px;
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .prob-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .result-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 15px 16px;
+      margin-bottom: 12px;
+      transition: border-color 0.2s;
+    }
+    .result-item:last-child { margin-bottom: 0; }
+    .result-item:hover { border-color: var(--border-hover); }
+    .result-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+    .rank-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .rank-num {
+      font-family: "SF Mono", Menlo, monospace;
+      font-size: 12px;
+      font-weight: 700;
+      color: #cbd5e1;
+      background: rgba(255, 255, 255, 0.07);
+      padding: 2px 8px;
+      border-radius: 6px;
+    }
+    .cat-badge {
+      font-size: 11.5px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+    }
+    .cat-Sports   { color: #4ade80; background: rgba(34, 197, 94, 0.14); border: 1px solid rgba(34, 197, 94, 0.3); }
+    .cat-SciTech  { color: #38bdf8; background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.3); }
+    .cat-Business { color: #fbbf24; background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.3); }
+    .cat-World    { color: #c084fc; background: rgba(168, 85, 247, 0.14); border: 1px solid rgba(168, 85, 247, 0.3); }
+
+    .sim-score {
+      font-family: "SF Mono", Menlo, monospace;
+      font-size: 12.5px;
+      color: #a5b4fc;
+      font-weight: 600;
+    }
+    .result-text {
+      font-size: 13.8px;
+      color: #e2e8f0;
+      line-height: 1.55;
+    }
+    .empty-state {
+      text-align: center;
+      padding: 36px 20px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .error-banner {
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      color: #fca5a5;
+      padding: 12px 16px;
+      border-radius: 10px;
+      margin-bottom: 16px;
+      font-size: 13.5px;
+      display: none;
+    }
+    .spinner {
+      width: 15px;
+      height: 15px;
+      border: 2px solid rgba(255, 255, 255, 0.3);
+      border-top-color: #ffffff;
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      display: none;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <nav class="nav">
+    <div class="brand">
+      <div class="brand-dot">⚡</div>
+      <span>DistilBERT Semantic Search</span>
+    </div>
+    <div class="nav-links">
+      <a class="nav-pill" href="https://huggingface.co/tunahanbucakk/distilbert-agnews-classifier" target="_blank">🤗 HF Model</a>
+      <a class="nav-pill" href="https://github.com/tunahanbucak/distilbert-semantic-search" target="_blank">💻 GitHub</a>
+      <a class="nav-pill" href="/docs" target="_blank">⚙️ API Docs</a>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section class="hero">
+      <div class="eyebrow">Encoder-Only Transformer · Fine-Tuned on AG News · Serverless</div>
+      <h1>Haber Sınıflandırma &amp; Anlamsal Arama Motoru</h1>
+      <p>
+        İngilizce bir haber başlığı veya serbest bir sorgu yazın; fine-tune edilmiş <strong>DistilBERT</strong>
+        kategoriyi tahmin etsin ve <strong>Mean Pooling + Cosine Similarity</strong> ile 2.000 haber içinden
+        anlamsal olarak en yakın eşleşmeleri milisaniyede getirsin.
+      </p>
+      <div class="metrics-bar">
+        <div class="metric-chip">Test Accuracy: <strong>%90.85</strong></div>
+        <div class="metric-chip">Macro F1: <strong>0.9094</strong></div>
+        <div class="metric-chip">Vektör İndeksi: <strong>2,000 × 768 (fp16)</strong></div>
+        <div class="metric-chip">Model: <strong>67M Params</strong></div>
+      </div>
+    </section>
+
+    <section class="search-panel">
+      <div class="input-label">
+        <span>İngilizce haber başlığı veya sorgu girin</span>
+        <span style="font-size:12px;">Enter + ⌘/Ctrl ile gönder</span>
+      </div>
+      <textarea id="queryInput" placeholder="Örn: Apple launches new artificial intelligence chip for laptops"></textarea>
+
+      <div class="controls-row">
+        <div class="topk-wrap">
+          <span>Top-K Benzer Haber:</span>
+          <div class="topk-pills" id="topKPills">
+            <button class="topk-btn" data-k="1">1</button>
+            <button class="topk-btn" data-k="2">2</button>
+            <button class="topk-btn active" data-k="3">3</button>
+            <button class="topk-btn" data-k="4">4</button>
+            <button class="topk-btn" data-k="5">5</button>
+          </div>
+        </div>
+
+        <button class="submit-btn" id="analyzeBtn">
+          <span class="spinner" id="spinner"></span>
+          <span id="btnText">Analiz Et &amp; Anlamsal Ara</span>
+        </button>
+      </div>
+
+      <div class="examples">
+        <button class="example-chip" data-q="Apple launches new artificial intelligence chip for laptops">💻 Apple AI chip</button>
+        <button class="example-chip" data-q="Champions League final goal in extra time">⚽ Champions League final</button>
+        <button class="example-chip" data-q="Central bank raises interest rates amid inflation fears">📈 Central bank interest rates</button>
+        <button class="example-chip" data-q="United Nations summit discusses peace negotiations in Europe">🌍 UN peace summit</button>
+      </div>
+    </section>
+
+    <div class="error-banner" id="errorBanner"></div>
+
+    <section class="grid" id="resultsGrid" style="display:none;">
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Kategori Tahmini</span>
+          <span class="latency-badge" id="latencyBadge">-- ms</span>
+        </div>
+        <div class="top-pred">
+          <div>
+            <div style="font-size:11.5px; color:var(--muted); margin-bottom:2px;">En Yüksek Olasılık</div>
+            <div class="top-pred-label" id="topLabel">--</div>
+          </div>
+          <div class="top-pred-score" id="topScore">--%</div>
+        </div>
+        <div id="probBars"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">Anlamsal Arama Sonuçları (Cosine Similarity)</span>
+          <span style="font-size:12px; color:var(--muted);" id="resultCount">Top 3 / 2,000</span>
+        </div>
+        <div id="resultsList"></div>
+      </div>
+    </section>
+
+    <section class="card empty-state" id="emptyState">
+      Yukarıdaki hazır örneklerden birine tıklayın veya kendi İngilizce sorgunuzu yazıp <strong>Analiz Et &amp; Anlamsal Ara</strong> butonuna basın.
+    </section>
+  </main>
+
+  <script>
+    let selectedTopK = 3;
+    const queryInput = document.getElementById("queryInput");
+    const analyzeBtn = document.getElementById("analyzeBtn");
+    const spinner = document.getElementById("spinner");
+    const btnText = document.getElementById("btnText");
+    const errorBanner = document.getElementById("errorBanner");
+    const resultsGrid = document.getElementById("resultsGrid");
+    const emptyState = document.getElementById("emptyState");
+
+    const catColors = {
+      "Sports": "#22c55e",
+      "Sci/Tech": "#38bdf8",
+      "Business": "#f59e0b",
+      "World": "#a855f7"
+    };
+    const catClass = (cat) => "cat-" + cat.replace("/", "");
+
+    document.querySelectorAll(".topk-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".topk-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        selectedTopK = parseInt(btn.dataset.k, 10);
+      });
+    });
+
+    document.querySelectorAll(".example-chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        queryInput.value = chip.dataset.q;
+        runSearch();
+      });
+    });
+
+    queryInput.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+        runSearch();
+      }
+    });
+
+    analyzeBtn.addEventListener("click", runSearch);
+
+    async function runSearch() {
+      const query = queryInput.value.trim();
+      errorBanner.style.display = "none";
+      if (!query) {
+        showError("Lütfen analiz etmek için bir İngilizce metin girin.");
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query, top_k: selectedTopK })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Sunucu hatası oluştu.");
+        }
+        renderResults(data);
+      } catch (err) {
+        showError(err.message || "Bağlantı hatası. Lütfen tekrar deneyin.");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function renderResults(data) {
+      emptyState.style.display = "none";
+      resultsGrid.style.display = "grid";
+
+      document.getElementById("latencyBadge").textContent = `${data.inference_time_ms} ms`;
+      document.getElementById("topLabel").textContent = data.predicted_category;
+      document.getElementById("topLabel").style.color = catColors[data.predicted_category] || "#fff";
+      document.getElementById("topScore").textContent = `%${(data.confidence * 100).toFixed(1)}`;
+      document.getElementById("resultCount").textContent = `Top ${data.matches.length} / 2,000`;
+
+      const sortedProbs = Object.entries(data.probabilities).sort((a, b) => b[1] - a[1]);
+      document.getElementById("probBars").innerHTML = sortedProbs.map(([cat, prob]) => {
+        const pct = (prob * 100).toFixed(1);
+        const color = catColors[cat] || "#6366f1";
+        return `
+          <div class="prob-row">
+            <div class="prob-meta">
+              <span style="font-weight:600;">${cat}</span>
+              <span style="font-family:monospace; color:var(--muted);">%${pct}</span>
+            </div>
+            <div class="prob-track">
+              <div class="prob-fill" style="width:${pct}%; background:${color};"></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      document.getElementById("resultsList").innerHTML = data.matches.map((m, i) => `
+        <div class="result-item">
+          <div class="result-top">
+            <div class="rank-group">
+              <span class="rank-num">#${i + 1}</span>
+              <span class="cat-badge ${catClass(m.category)}">${m.category}</span>
+            </div>
+            <span class="sim-score">Cosine: ${m.similarity.toFixed(4)}</span>
+          </div>
+          <p class="result-text">${escapeHtml(m.text)}</p>
+        </div>
+      `).join("");
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement("div");
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    function showError(msg) {
+      errorBanner.textContent = msg;
+      errorBanner.style.display = "block";
+    }
+
+    function setLoading(loading) {
+      analyzeBtn.disabled = loading;
+      spinner.style.display = loading ? "inline-block" : "none";
+      btnText.textContent = loading ? "Analiz ediliyor..." : "Analiz Et & Anlamsal Ara";
+    }
+  </script>
+</body>
+</html>

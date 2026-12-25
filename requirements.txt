@@ -4,5 +4,5 @@ datasets
 scikit-learn
 matplotlib
 huggingface-hub
-gradio
 fastapi
+uvicorn
